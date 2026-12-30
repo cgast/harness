@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Harness — Sovereign Local Agent</title>
+  <style>
+    :root {
+      --bg: #0d1016;
+      --panel: #151a24;
+      --border: #252c3c;
+      --text: #e6ebf5;
+      --muted: #8a95ad;
+      --accent: #6c8cff;
+      --ok: #3ddc97;
+      --warn: #f6b73c;
+      --err: #ff6b6b;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 18px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; letter-spacing: 0.02em; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--err); display: inline-block; }
+    .dot.ok { background: var(--ok); }
+    .meta { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+    .controls { display: flex; gap: 8px; align-items: center; }
+    input[type="password"], input[type="text"], textarea {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-family: var(--sans);
+      font-size: 14px;
+    }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: 0;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    button.secondary { background: var(--border); color: var(--text); }
+    button.danger { background: var(--err); }
+    button:disabled { opacity: 0.5; cursor: default; }
+    main {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px;
+      max-width: 960px;
+      width: 100%;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .msg {
+      padding: 12px 15px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      white-space: pre-wrap;
+      line-height: 1.5;
+      font-size: 14px;
+    }
+    .msg.user { background: #1a2235; border-color: #2f3e63; align-self: flex-end; max-width: 85%; }
+    .msg.assistant { align-self: stretch; }
+    .msg.system { font-size: 12px; color: var(--muted); font-family: var(--mono); background: transparent; border-style: dashed; }
+    details.thinking {
+      margin-bottom: 8px;
+      padding: 8px 10px;
+      background: #10141d;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    details.thinking summary { cursor: pointer; color: var(--accent); }
+    .tool-chip {
+      font-family: var(--mono);
+      font-size: 12px;
+      padding: 6px 10px;
+      border-radius: 6px;
+      background: #121826;
+      border-left: 3px solid var(--accent);
+      color: var(--muted);
+    }
+    .tool-chip.ok { border-left-color: var(--ok); }
+    .tool-chip.err { border-left-color: var(--err); }
+    footer {
+      border-top: 1px solid var(--border);
+      background: var(--panel);
+      padding: 12px 18px;
+    }
+    .composer {
+      max-width: 960px;
+      margin: 0 auto;
+      display: flex;
+      gap: 10px;
+    }
+    .composer textarea { flex: 1; resize: none; height: 48px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span id="statusDot" class="dot"></span>
+      <span>HARNESS</span>
+      <span id="meta" class="meta">disconnected</span>
+    </div>
+    <div class="controls">
+      <input id="tokenInput" type="password" placeholder="Daemon Bearer Token" size="26" />
+      <button id="connectBtn" class="secondary">Connect</button>
+      <button id="clearBtn" class="secondary">Clear</button>
+    </div>
+  </header>
+
+  <main id="chat"></main>
+
+  <footer>
+    <div class="composer">
+      <textarea id="prompt" placeholder="Ask Harness anything (Enter to send, Shift+Enter for newline)..."></textarea>
+      <button id="sendBtn" disabled>Send</button>
+      <button id="cancelBtn" class="danger" disabled>Stop</button>
+    </div>
+  </footer>
+
+  <script>
+    const chat = document.getElementById("chat");
+    const meta = document.getElementById("meta");
+    const statusDot = document.getElementById("statusDot");
+    const tokenInput = document.getElementById("tokenInput");
+    const connectBtn = document.getElementById("connectBtn");
+    const clearBtn = document.getElementById("clearBtn");
+    const promptEl = document.getElementById("prompt");
+    const sendBtn = document.getElementById("sendBtn");
+    const cancelBtn = document.getElementById("cancelBtn");
+
+    let ws = null;
+    let currentAssistant = null;
+    let currentThinking = null;
+    let running = false;
+
+    function extractTokenFromHash() {
+      const m = location.hash.match(/token=([^&]+)/);
+      if (m) {
+        const tok = decodeURIComponent(m[1]);
+        tokenInput.value = tok;
+        history.replaceState(null, "", location.pathname);
+        return tok;
+      }
+      return "";
+    }
+
+    function addSystem(text) {
+      const el = document.createElement("div");
+      el.className = "msg system";
+      el.textContent = text;
+      chat.appendChild(el);
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    function addUser(text) {
+      const el = document.createElement("div");
+      el.className = "msg user";
+      el.textContent = text;
+      chat.appendChild(el);
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    function ensureAssistantBubble() {
+      if (!currentAssistant) {
+        const el = document.createElement("div");
+        el.className = "msg assistant";
+        const body = document.createElement("div");
+        body.className = "body";
+        el.appendChild(body);
+        chat.appendChild(el);
+        currentAssistant = el;
+        currentThinking = null;
+      }
+      return currentAssistant;
+    }
+
+    function setRunning(val) {
+      running = val;
+      sendBtn.disabled = !ws || ws.readyState !== 1 || running;
+      cancelBtn.disabled = !running;
+    }
+
+    function connect() {
+      const tok = tokenInput.value.trim();
+      if (!tok) {
+        addSystem("Paste the daemon Bearer token printed on startup to connect.");
+        return;
+      }
+      if (ws) ws.close();
+
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${proto}//${location.host}/ws?token=${encodeURIComponent(tok)}`);
+
+      ws.onopen = () => {
+        statusDot.classList.add("ok");
+        setRunning(false);
+      };
+
+      ws.onclose = () => {
+        statusDot.classList.remove("ok");
+        meta.textContent = "disconnected";
+        setRunning(false);
+      };
+
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        switch (msg.type) {
+          case "hello":
+            meta.textContent = `${msg.profile} · ${msg.model} · ${msg.tools.length} tools`;
+            addSystem(`Connected to Harness v${msg.version} (${msg.profile} / ${msg.model})`);
+            break;
+          case "thinking_delta": {
+            const box = ensureAssistantBubble();
+            if (!currentThinking) {
+              const det = document.createElement("details");
+              det.className = "thinking";
+              const sum = document.createElement("summary");
+              sum.textContent = "Thinking";
+              const pre = document.createElement("div");
+              det.appendChild(sum);
+              det.appendChild(pre);
+              box.insertBefore(det, box.firstChild);
+              currentThinking = pre;
+            }
+            currentThinking.textContent += msg.text;
+            chat.scrollTop = chat.scrollHeight;
+            break;
+          }
+          case "llm_delta": {
+            const box = ensureAssistantBubble();
+            box.querySelector(".body").textContent += msg.text;
+            chat.scrollTop = chat.scrollHeight;
+            break;
+          }
+          case "tool_start": {
+            const chip = document.createElement("div");
+            chip.className = "tool-chip";
+            chip.id = `tool-${msg.call_id}`;
+            chip.textContent = `⚙ ${msg.name}(${JSON.stringify(msg.args)})`;
+            chat.appendChild(chip);
+            currentAssistant = null;
+            chat.scrollTop = chat.scrollHeight;
+            break;
+          }
+          case "tool_result": {
+            const chip = document.getElementById(`tool-${msg.call_id}`);
+            if (chip) {
+              chip.classList.add(msg.success ? "ok" : "err");
+              chip.textContent += ` → ${msg.success ? "ok" : "err"} (${msg.duration_ms}ms)`;
+            }
+            break;
+          }
+          case "tool_blocked":
+            addSystem(`Blocked tool ${msg.name}: ${msg.reason}`);
+            break;
+          case "context_compacted":
+            addSystem(`Context compacted: omitted ${msg.dropped_messages} earlier messages (~${msg.estimated_tokens} tokens).`);
+            break;
+          case "run_complete":
+            currentAssistant = null;
+            currentThinking = null;
+            setRunning(false);
+            break;
+          case "run_error":
+            addSystem(`Error: ${msg.message}`);
+            currentAssistant = null;
+            currentThinking = null;
+            setRunning(false);
+            break;
+          case "cleared":
+            chat.innerHTML = "";
+            addSystem("Conversation cleared.");
+            break;
+        }
+      };
+    }
+
+    function sendPrompt() {
+      const text = promptEl.value.trim();
+      if (!text || !ws || ws.readyState !== 1 || running) return;
+      addUser(text);
+      promptEl.value = "";
+      currentAssistant = null;
+      currentThinking = null;
+      setRunning(true);
+      ws.send(JSON.stringify({ type: "run", task: text }));
+    }
+
+    connectBtn.onclick = connect;
+    clearBtn.onclick = () => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: "clear" }));
+    sendBtn.onclick = sendPrompt;
+    cancelBtn.onclick = () => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: "cancel" }));
+    promptEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendPrompt();
+      }
+    });
+
+    if (extractTokenFromHash()) connect();
+  </script>
+</body>
+</html>
