@@ -1,0 +1,31 @@
+services:
+  harness:
+    build: .
+    ports:
+      # Bind only to loopback on the host by default
+      - "127.0.0.1:${PORT:-3737}:3737"
+    environment:
+      - HARNESS_HOME=/data
+      - HARNESS_AUTH_TOKEN=${HARNESS_AUTH_TOKEN:?Set HARNESS_AUTH_TOKEN in .env}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+    volumes:
+      - harness-data:/data
+    # Allow reaching a local Ollama / llama-server running on the host
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=64M
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+volumes:
+  harness-data:
