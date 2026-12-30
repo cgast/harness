@@ -27,6 +27,14 @@ Successor to [`cgast/harness-ts`](https://github.com/cgast/harness-ts).
 
 ## Quick Start
 
+### Install prebuilt binary (macOS / Linux)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/cgast/harness/main/scripts/install.sh | sh
+```
+
+Or download an archive directly from [GitHub Releases](https://github.com/cgast/harness/releases) (macOS Apple Silicon & Intel, Linux x86_64 GNU & static `musl`, Linux ARM64, Windows x86_64 — all with `SHA256SUMS.txt`).
+
 ### Build from source (macOS / Linux / NixOS)
 
 ```bash
@@ -37,6 +45,20 @@ cargo build --release
 # Or with Nix (native on NixOS & macOS, no FHS hack)
 nix run . -- --help
 nix build
+```
+
+### Pull Docker package (GHCR)
+
+```bash
+docker pull ghcr.io/cgast/harness:latest
+```
+
+### Cutting a release
+
+Push a semver tag (or trigger **Actions → Release** manually) to build all cross-platform binaries, push the multi-arch `ghcr.io/cgast/harness` image, and publish a GitHub Release:
+
+```bash
+git tag v0.2.0 && git push origin v0.2.0
 ```
 
 ### Initialize local-first config

@@ -1,6 +1,7 @@
 services:
   harness:
     build: .
+    image: ghcr.io/cgast/harness:latest
     ports:
       # Bind only to loopback on the host by default
       - "127.0.0.1:${PORT:-3737}:3737"

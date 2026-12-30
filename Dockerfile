@@ -11,7 +11,7 @@
 #     harness
 # =============================================================================
 
-FROM rust:1.85-slim AS builder
+FROM rust:1-slim-bookworm AS builder
 
 WORKDIR /build
 
